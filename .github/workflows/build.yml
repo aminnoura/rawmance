@@ -1,0 +1,57 @@
+name: Build
+
+# A fresh app build for every push to main (and on demand from the Actions tab).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # The editor uses macOS 26 APIs, so it needs the macOS 26 SDK (Xcode 26).
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Test
+        run: swift test --parallel
+
+      # No signing certificate on the runner, so this build is ad-hoc signed.
+      - name: Build app
+        run: ./build-app.sh
+
+      - name: Package
+        run: |
+          short=${GITHUB_SHA::7}
+          cd build
+          ditto -c -k --keepParent "Rawmance.app" "Rawmance-$short.zip"
+          echo "ZIP=build/Rawmance-$short.zip" >> "$GITHUB_ENV"
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rawmance-${{ github.sha }}
+          path: |
+            ${{ env.ZIP }}
+            build/blur-score
+            build/auto-edit
+          retention-days: 30
